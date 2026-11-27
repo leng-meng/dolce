@@ -15,6 +15,7 @@ import type { MixedOptions } from "./mixed/model";
 import { initLang, onLangChange, t } from "./i18n";
 import { setupPopover } from "./editor/toolpop";
 import { setupCompareSelect } from "./editor/comparemode";
+import { mountUiThemeToggle } from "./editor/uitheme";
 
 // Built-in sample (圣哉，圣哉，圣哉) — same content as CodeEditor.kt `scr`.
 const SAMPLE = `// ************** JPW-ABC File Ver 1.0 (for JP-Word v5.50m) **************
@@ -56,6 +57,7 @@ async function registerBravura() {
 async function boot() {
   // 界面语言最先定：之后建的对话框、状态栏文字都按它走。
   initLang();
+  mountUiThemeToggle();
   await registerBravura();
   await ensureFontsReady([
     { family: "Bravura", size: 40 },

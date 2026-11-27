@@ -1090,3 +1090,162 @@ button:focus-visible, select:focus-visible {
 .omr-crop-wrap img { display: block; max-width: 100%; max-height: calc(100vh - 88px); user-select: none; }
 .omr-crop-box { position: absolute; border: 2px solid #1565ff; background: rgba(21, 101, 255, 0.15); pointer-events: none; }
 .omr-crop-bar { display: flex; gap: 8px; align-items: center; color: #fff; }
+
+
+/* ---- Optional light workspace theme. Score/PPTX paper uses separate page colours. ---- */
+/* The default remains the original dark palette. JS only toggles data-ui-theme. */
+.ui-theme-toggle {
+  flex: 0 0 auto;
+  height: 32px;
+  min-width: 70px;
+  gap: 6px;
+  padding-inline: 10px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--panel-raised);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 650;
+}
+.ui-theme-toggle:hover { background: var(--panel-hover); color: var(--text); }
+.ui-theme-icon { width: 16px; font-size: 17px; line-height: 1; text-align: center; }
+@media (max-width: 900px) {
+  .ui-theme-toggle { min-width: 34px; width: 34px; padding: 0; justify-content: center; }
+  .ui-theme-label { display: none; }
+}
+@media (max-width: 680px) {
+  #app-header { gap: 6px; }
+  .header-left { gap: 6px; }
+}
+
+:root[data-ui-theme="light"] {
+  --green: #08764b;
+  --green-hover: #075f3b;
+  --black: #ffffff;
+  --bg: #f3f6fa;
+  --panel: #ffffff;
+  --panel-raised: #eef2f6;
+  --panel-hover: #e4ebf1;
+  --canvas: #e8edf2;
+  --text: #192533;
+  --text-secondary: #4b5a6a;
+  --text-muted: #637487;
+  --border: rgba(29, 48, 70, 0.15);
+  --error: #b42338;
+  --help-paper: #f9f9f6;
+  color-scheme: light;
+}
+
+:root[data-ui-theme="light"] #app-header {
+  box-shadow: 0 1px 2px rgba(20, 36, 52, 0.03);
+}
+:root[data-ui-theme="light"] .button-primary,
+:root[data-ui-theme="light"] .mode-icon,
+:root[data-ui-theme="light"] .modal-footer .modal-button-primary {
+  color: #fff;
+}
+:root[data-ui-theme="light"] .pane-heading { background: #f7f9fb; }
+:root[data-ui-theme="light"] .layout-mode-switch,
+:root[data-ui-theme="light"] .preview-mode-switch,
+:root[data-ui-theme="light"] .mobile-view-switch { background: #edf1f5; }
+:root[data-ui-theme="light"] .status-select-field select,
+:root[data-ui-theme="light"] #toolbar .toolbar-select-field select,
+:root[data-ui-theme="light"] .pane-select-field select {
+  color: var(--text-secondary);
+  background: #fff;
+  border-color: var(--border);
+}
+:root[data-ui-theme="light"] .status-select-field select:hover,
+:root[data-ui-theme="light"] #toolbar .toolbar-select-field select:hover,
+:root[data-ui-theme="light"] .pane-select-field select:hover {
+  border-color: #9faebb;
+}
+:root[data-ui-theme="light"] #toolbar button:disabled,
+:root[data-ui-theme="light"] .preview-mode-switch button:disabled,
+:root[data-ui-theme="light"] .statusbar button:disabled { color: #9aa6b3; }
+:root[data-ui-theme="light"] .play-progress {
+  background: linear-gradient(to right, var(--green) var(--progress), rgba(29, 48, 70, 0.17) var(--progress));
+}
+:root[data-ui-theme="light"] .playback-icon.is-loading { border-color: rgba(29, 48, 70, .16); border-top-color: var(--green); }
+:root[data-ui-theme="light"] .progress-spinner { border-color: rgba(29, 48, 70, .16); border-top-color: var(--green); }
+:root[data-ui-theme="light"] .start-mode:hover { border-color: rgba(29, 48, 70, .27); }
+:root[data-ui-theme="light"] .recognition-progress-card {
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: 0 12px 34px rgba(25, 39, 54, 0.14);
+}
+:root[data-ui-theme="light"] #recognition-progress { background: rgba(233, 239, 245, .88); }
+
+:root[data-ui-theme="light"] #code-pane .cm-editor {
+  background: #fff;
+  color: var(--text);
+}
+:root[data-ui-theme="light"] #code-pane .cm-gutters {
+  background: #f4f7fa;
+  color: #718093;
+}
+:root[data-ui-theme="light"] #code-pane .cm-activeLine,
+:root[data-ui-theme="light"] #code-pane .cm-activeLineGutter {
+  background: rgba(18, 70, 110, .055);
+}
+:root[data-ui-theme="light"] #code-pane .cm-selectionBackground,
+:root[data-ui-theme="light"] #code-pane .cm-content ::selection {
+  background: rgba(21, 101, 255, .19) !important;
+}
+/* Syntax colours were tuned for a nearly black editor; darken each one for a white editor. */
+:root[data-ui-theme="light"] .note { color: #2351a1; }
+:root[data-ui-theme="light"] .break { color: #a93e21; }
+:root[data-ui-theme="light"] .barline,
+:root[data-ui-theme="light"] .lrcspec { color: #8a399b; }
+:root[data-ui-theme="light"] .comment,
+:root[data-ui-theme="light"] .slash { color: #68778a; }
+:root[data-ui-theme="light"] .text,
+:root[data-ui-theme="light"] .metaval { color: #08734e; }
+:root[data-ui-theme="light"] .lrc { color: #273748; }
+:root[data-ui-theme="light"] .metakey { color: #986200; }
+:root[data-ui-theme="light"] .section { color: #192533; }
+
+/* Dialogs and help pages: light surfaces and readable controls, same layout as dark mode. */
+:root[data-ui-theme="light"] .modal-overlay { background: rgba(23, 37, 54, .32); }
+:root[data-ui-theme="light"] .modal-box {
+  box-shadow: 0 16px 42px rgba(24, 41, 61, .17);
+}
+:root[data-ui-theme="light"] .modal-row input,
+:root[data-ui-theme="light"] .modal-row select,
+:root[data-ui-theme="light"] .help-code {
+  background: #fff;
+  color: var(--text);
+  border-color: var(--border);
+}
+:root[data-ui-theme="light"] .help-code { background: #f1f5f9; color: #a23728; }
+:root[data-ui-theme="light"] .help-topic,
+:root[data-ui-theme="light"] .help-glossary,
+:root[data-ui-theme="light"] .help-example {
+  background: #fff;
+  border-color: var(--border);
+}
+:root[data-ui-theme="light"] .help-source,
+:root[data-ui-theme="light"] .help-glossary { background: #f7f9fc; color: var(--text-secondary); }
+:root[data-ui-theme="light"] .help-tabs,
+:root[data-ui-theme="light"] .settings-tabs { border-color: var(--border); }
+:root[data-ui-theme="light"] .help-sec-title,
+:root[data-ui-theme="light"] .help-topic-title,
+:root[data-ui-theme="light"] .help-shortcuts td:last-child,
+:root[data-ui-theme="light"] .about-name { color: var(--text); }
+:root[data-ui-theme="light"] .help-p,
+:root[data-ui-theme="light"] .help-intro,
+:root[data-ui-theme="light"] .help-pane,
+:root[data-ui-theme="light"] .about-version,
+:root[data-ui-theme="light"] .about-label,
+:root[data-ui-theme="light"] .about-status,
+:root[data-ui-theme="light"] .about-auto,
+:root[data-ui-theme="light"] .help-gloss-list dd,
+:root[data-ui-theme="light"] .help-glossary > summary,
+:root[data-ui-theme="light"] .help-shortcuts td:first-child { color: var(--text-secondary); }
+:root[data-ui-theme="light"] .help-topic[open] > summary { border-color: var(--border); }
+:root[data-ui-theme="light"] .modal-footer button { background: #fff; }
+:root[data-ui-theme="light"] .modal-footer button:hover { background: var(--panel-hover); }
+:root[data-ui-theme="light"] .modal-footer .modal-button-primary {
+  background: var(--green);
+  border-color: var(--green);
+}
+/* White score pages are intentionally unchanged. */
