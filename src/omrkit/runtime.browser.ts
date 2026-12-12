@@ -2,7 +2,7 @@
 // 识别管线其余部分经 `runtime.ts` 的注入点拿推理能力（同 staffomr/browser.ts 的分工约定）。
 import type { OmrRunOut, OmrRuntime } from "./runtime";
 
-// ort 运行时（纯 wasm，单线程，免 jsep 26MB）经 Vite `?url` 引入：dev/build 都由 Vite 解析为
+// ort 运行时（纯 wasm，免 jsep 26MB）经 Vite `?url` 引入：dev/build 都由 Vite 解析为
 // 合法资源 URL。**不能**把这两个文件放 /public 再用 wasmPaths 字符串——onnxruntime-web 会对
 // 其中的 .mjs 做动态 import()，而 Vite dev 拒绝把 /public 文件当模块加载。
 import ortWasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
@@ -15,14 +15,30 @@ const DET_URL = `${BASE}redist/ocr/ch_PP-OCRv4_det_infer.onnx`;
 
 const REC_H = 48; // warmup 张量边长，与 paddleocr.ts 的 REC_H 一致即可
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-let _ort: any = null;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-let _session: any = null;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-let _detSession: any = null;
+type Ort = typeof import("onnxruntime-web/wasm");
+type Session = Awaited<ReturnType<Ort["InferenceSession"]["create"]>>;
+const wasmOptions = { executionProviders: ["wasm"] };
+
+let _ort: Ort;
+let _session: Session | null = null;
+let _detSession: Session | null = null;
 let _initPromise: Promise<void> | null = null;
 let _detInitPromise: Promise<void> | null = null;
+
+async function fetchAsset(url: string): Promise<Response> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`OCR resource ${url}: HTTP ${response.status}`);
+  return response;
+}
+
+async function fetchBinary(url: string): Promise<Uint8Array> {
+  return new Uint8Array(await (await fetchAsset(url)).arrayBuffer());
+}
+
+/** 选图后，两个模型与 WASM 的下载和谱种判断、读图并行。 */
+export function warmBrowserOcr(): void {
+  void ensureDet().catch(() => {});
+}
 
 /** 是否 Chromium 系引擎（Chrome/Edge/Chromium/Windows WebView2）。
  *  仅这些引擎上 onnxruntime 的多线程 wasm worker 经验证稳定；WebKit（Tauri 在 macOS=WKWebView、
@@ -46,33 +62,37 @@ function desiredThreads(): number {
 }
 
 /** Promise 超时包装：超时即 reject（底层操作无法取消，由调用方走回退）。 */
-function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
-  return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(`${what} 超时 ${ms}ms`)), ms))]);
-}
-
-/** 单线程建 rec session（回退用，必定可用）。 */
-async function createRecSingle(): Promise<unknown> {
-  _ort.env.wasm.numThreads = 1;
-  return _ort.InferenceSession.create(REC_URL, { executionProviders: ["wasm"] });
-}
-
-/** 按期望线程数建 rec session。多线程下额外做一次极小 warmup run 确认 worker 池真能响应
- *  （worker 冷启动在部分 webview/真实浏览器里会让 create 成功但首个 run 永久挂起）；
- *  create 或 warmup 任一超时/报错即回退单线程。保证绝不永久卡"识别中"。 */
-async function createRecSession(): Promise<unknown> {
-  const threads = desiredThreads();
-  if (threads <= 1) { _ort.env.wasm.numThreads = 1; return _ort.InferenceSession.create(REC_URL, { executionProviders: ["wasm"] }); }
+async function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    _ort.env.wasm.numThreads = threads;
-    const sess = await withTimeout(_ort.InferenceSession.create(REC_URL, { executionProviders: ["wasm"] }), 8000, "多线程 OCR create");
+    return await Promise.race([p, new Promise<T>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${what} 超时 ${ms}ms`)), ms);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** 多线程 session 建成后用一个小张量检查响应，超时后以单线程配置重试。 */
+async function createRecSession(model: Uint8Array): Promise<Session> {
+  const threads = desiredThreads();
+  _ort.env.wasm.numThreads = threads;
+  const createSingle = () => withTimeout(_ort.InferenceSession.create(model, wasmOptions), 15000, "OCR create");
+  if (threads <= 1) return createSingle();
+  let session: Session | undefined;
+  try {
+    // 代理 Worker 会接管模型缓冲区。保留原数据以便初始化失败时重用。
+    const input = _ort.env.wasm.proxy ? model.slice() : model;
+    session = await withTimeout(_ort.InferenceSession.create(input, wasmOptions), 8000, "多线程 OCR create");
     // warmup：一张 1×3×48×48 全零张量，确认 worker 池能跑通 run。
     const warm = new _ort.Tensor("float32", new Float32Array(3 * REC_H * REC_H), [1, 3, REC_H, REC_H]);
-    const feeds: Record<string, unknown> = {}; feeds[(sess as { inputNames: string[] }).inputNames[0]] = warm;
-    await withTimeout((sess as { run: (f: unknown) => Promise<unknown> }).run(feeds), 8000, "多线程 OCR warmup");
-    return sess;
+    await withTimeout(session.run({ [session.inputNames[0]]: warm }), 8000, "多线程 OCR warmup");
+    return session;
   } catch (e) {
+    void session?.release().catch(() => {});
     console.warn("[OMR] 多线程 OCR 初始化失败/超时，回退单线程：", e);
-    return createRecSingle();
+    _ort.env.wasm.numThreads = 1;
+    return createSingle();
   }
 }
 
@@ -80,23 +100,30 @@ async function ensureRec(): Promise<void> {
   if (_session) return;
   if (_initPromise) return _initPromise;
   _initPromise = (async () => {
-    // 纯 wasm 构建（非 jsep/webgpu），只需 ort-wasm-simd-threaded.wasm，省去 26MB jsep。
-    const ort = await import("onnxruntime-web/wasm");
-    // 用 Vite 解析出的资源 URL 映射，避免 dev 下对 /public 的 .mjs 动态 import 报错。
-    ort.env.wasm.wasmPaths = { wasm: ortWasmUrl, mjs: ortMjsUrl };
+    const [ort, wasm, model] = await Promise.all([
+      import("onnxruntime-web/wasm"), fetchBinary(ortWasmUrl), fetchBinary(REC_URL),
+    ]);
+    // 下载结束后才进入初始化超时计时，慢网下仍能启用多线程。
+    ort.env.wasm.wasmPaths = { mjs: new URL(ortMjsUrl, location.href).href };
+    ort.env.wasm.wasmBinary = wasm;
+    ort.env.wasm.proxy = isChromiumEngine() && typeof Worker !== "undefined";
     _ort = ort;
-    _session = await createRecSession(); // 多线程（带超时回退）/单线程
-  })();
+    try {
+      _session = await createRecSession(model);
+    } finally {
+      delete ort.env.wasm.wasmBinary;
+    }
+  })().finally(() => { _initPromise = null; });
   return _initPromise;
 }
 
 async function ensureDet(): Promise<void> {
-  await ensureRec();
   if (_detSession) return;
   if (_detInitPromise) return _detInitPromise;
   _detInitPromise = (async () => {
-    _detSession = await _ort.InferenceSession.create(DET_URL, { executionProviders: ["wasm"] });
-  })();
+    const [model] = await Promise.all([fetchBinary(DET_URL), ensureRec()]);
+    _detSession = await withTimeout(_ort.InferenceSession.create(model, wasmOptions), 15000, "OCR detector create");
+  })().finally(() => { _detInitPromise = null; });
   return _detInitPromise;
 }
 
@@ -107,13 +134,12 @@ export const browserRuntime: OmrRuntime = {
   },
   async run(model, chw, dims): Promise<OmrRunOut> {
     await this.prepare(model);
-    const sess = model === "det" ? _detSession : _session;
+    const sess = (model === "det" ? _detSession : _session)!;
     const tensor = new _ort.Tensor("float32", chw, dims);
-    const feeds: Record<string, unknown> = {}; feeds[sess.inputNames[0]] = tensor;
-    const o = (await sess.run(feeds))[sess.outputNames[0]];
-    return { data: o.data as Float32Array, dims: o.dims as number[] };
+    const o = (await sess.run({ [sess.inputNames[0]]: tensor }))[sess.outputNames[0]];
+    return { data: o.data as Float32Array, dims: [...o.dims] };
   },
   async loadDict() {
-    return (await fetch(DICT_URL)).text();
+    return (await fetchAsset(DICT_URL)).text();
   },
 };

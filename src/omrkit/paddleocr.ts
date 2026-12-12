@@ -148,17 +148,18 @@ async function ensureSession(): Promise<void> {
   if (_initPromise) return _initPromise;
   _initPromise = (async () => {
     // 字典两端都要（CTC 解码在前端）。PaddleOCR CTC 字符表：index0=blank，随后字典，末尾可能补 space。
-    const dictText = await omrRuntime().loadDict();
+    const runtime = omrRuntime();
+    const [dictText] = await Promise.all([
+      runtime.loadDict(), nativeOcr() ? undefined : runtime.prepare("rec"),
+    ]);
     // Windows checkouts commonly use core.autocrlf, so the packaged dictionary
     // may contain CRLF even though the repository copy uses LF. A plain
     // split("\n") leaves `\r` attached to every OCR class; after MusicXML's
     // line-ending normalization that becomes a real newline after every title
     // and lyric character. Accept either line ending and reject empty lines.
     _chars = ["", ...dictText.split(/\r?\n/).filter((l) => l.length)];
-    if (nativeOcr()) { _ready = true; return; } // 原生(Tauri)：推理在 Rust，无需 session
-    await omrRuntime().prepare("rec"); // 提前拉起 rec（21MB，别等首次推理才加载）
     _ready = true;
-  })();
+  })().finally(() => { _initPromise = null; });
   return _initPromise;
 }
 
@@ -442,15 +443,36 @@ const DIGIT_W = REC_H;       // 数字格宽（=48，近方形）
 // IPC 次数压到 ~3。注意**歌词条(320宽)相反**——大 batch 会让算力暴跌(+200ms)，故歌词逐条不批。
 const DIGIT_BATCH = 64;
 
+/** 同一页上像素完全相同的数字格只推理一次。哈希只用于分桶，碰撞时仍逐像素比较。 */
+function deduplicateDigitCells(cells: Surface[]): { unique: Surface[]; indices: number[] } {
+  const unique: Surface[] = [];
+  const byHash = new Map<number, { pixels: Uint32Array; index: number }[]>();
+  const indices = cells.map((cell) => {
+    const data = cell.data;
+    const pixels = new Uint32Array(data.buffer, data.byteOffset, data.byteLength / 4);
+    let hash = 2166136261;
+    for (const pixel of pixels) hash = Math.imul(hash ^ pixel, 16777619);
+    const bucket = byHash.get(hash) ?? [];
+    const match = bucket.find((entry) => pixels.every((pixel, i) => pixel === entry.pixels[i]));
+    if (match) return match.index;
+    const index = unique.push(cell) - 1;
+    bucket.push({ pixels, index });
+    byHash.set(hash, bucket);
+    return index;
+  });
+  return { unique, indices };
+}
+
 /** 批量识别数字格 → 各格 CTC 解码字符串。数字格统一缩到 48×48，按 DIGIT_BATCH 分块成若干张量，
  *  **一次 IPC** 发全部块（Rust 内部逐块 session.run）。 */
 async function recognizeDigitCells(cells: Surface[]): Promise<string[]> {
   await ensureSession();
   const chars = _chars!;
+  const { unique, indices } = deduplicateDigitCells(cells);
   const inputs: { chw: Float32Array; dims: number[] }[] = [];
   const sizes: number[] = [];
-  for (let i = 0; i < cells.length; i += DIGIT_BATCH) {
-    const chunk = cells.slice(i, i + DIGIT_BATCH);
+  for (let i = 0; i < unique.length; i += DIGIT_BATCH) {
+    const chunk = unique.slice(i, i + DIGIT_BATCH);
     const N = chunk.length;
     const chw = new Float32Array(N * 3 * REC_H * DIGIT_W); // 零填充：不足区归一化值=0
     for (let n = 0; n < N; n++) {
@@ -483,7 +505,7 @@ async function recognizeDigitCells(cells: Surface[]): Promise<string[]> {
     }
   });
   _prof.ctc += performance.now() - _t0;
-  return out;
+  return indices.map((i) => out[i]);
 }
 
 export function paddleOcrBackend(): OcrBackend {

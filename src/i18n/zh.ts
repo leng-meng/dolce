@@ -527,6 +527,8 @@ export const zh = {
   "fs.converted": "已转成 {format}（未保存，原文件未改动；切回「原文」可还原）",
   "omr.formatSwitched": "已切换输出格式：{format}（未重新识别）",
   "omr.running": "识别中…可能需要几十秒",
+  "omr.jianpuRunning": "正在识别简谱的音符、歌词和和弦…",
+  "omr.settingScore": "识别完成，正在排版…",
   "omr.done": "识别完成（{sec}s）",
   "omr.beatIssues": "；{n} 个小节拍数与拍号对不上（核对视图已标红，多半是增时线/减时线读错）",
   "omr.failed": "识别失败：{error}",

@@ -528,6 +528,8 @@ export const en: Record<MsgKey, string> = {
   "fs.converted": "Converted to {format} (not saved; the original file is untouched — switch back to “original” to restore)",
   "omr.formatSwitched": "Output format switched to {format} (not re-recognized)",
   "omr.running": "Recognizing… this may take a few dozen seconds",
+  "omr.jianpuRunning": "Recognizing notes, lyrics, and chords…",
+  "omr.settingScore": "Recognition complete. Laying out the score…",
   "omr.done": "Recognition done ({sec}s)",
   "omr.beatIssues": "; {n} measure(s) don't match the time signature (marked red in the proofing view — usually a misread dash or underline)",
   "omr.failed": "Recognition failed: {error}",
