@@ -2,9 +2,8 @@
 // 识别管线其余部分经 `runtime.ts` 的注入点拿推理能力（同 staffomr/browser.ts 的分工约定）。
 import type { OmrRunOut, OmrRuntime } from "./runtime";
 
-// ort 运行时（纯 wasm，免 jsep 26MB）经 Vite `?url` 引入：dev/build 都由 Vite 解析为
-// 合法资源 URL。**不能**把这两个文件放 /public 再用 wasmPaths 字符串——onnxruntime-web 会对
-// 其中的 .mjs 做动态 import()，而 Vite dev 拒绝把 /public 文件当模块加载。
+// Vite `?url` 在开发和部署时都能解析出同源 URL。纯 WASM 二进制随模型并行下载，
+// ORT 随后动态加载 .mjs 启动推理；Vite 开发服务器不允许动态加载 /public 下的模块。
 import ortWasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
 import ortMjsUrl from "onnxruntime-web/ort-wasm-simd-threaded.mjs?url";
 
