@@ -135,7 +135,7 @@ export async function probeRasterStaff(pdfBytes: Uint8Array): Promise<RasterProb
     }
     return { isStaff: false, pages };
   } finally {
-    pdf.destroy?.();
+    await pdf.loadingTask.destroy();
   }
 }
 

@@ -380,13 +380,15 @@ export function deskew(bin: Binary, also: Uint8Array[] = []): number {
     const row = y * w;
     for (let x = 0; x < w; x += 2)
       if (data[row + x]) {
-        xs.push(x - (w >> 1));
+        xs.push(x);
         ys.push(y);
       }
   }
   if (xs.length < 1000) return 0;
   const hist = new Int32Array(h + 2 * Math.ceil(MAX_SLOPE * w) + 4);
   const off = Math.ceil(MAX_SLOPE * w) + 2;
+  const center = w >> 1;
+  const shifts = new Int32Array(w);
   // **判据就是「这个角度下能看到几条谱线」**，与 `findStaffLines` 同一条墨占比闸。
   //
   // 一度用行投影的**平方和**当陡峭度（文献与 Audiveris 的老办法），在这批扫描件上
@@ -400,8 +402,10 @@ export function deskew(bin: Binary, also: Uint8Array[] = []): number {
   let zeroLines = 0;
   for (let k = -STEPS; k <= STEPS; k++) {
     const s = k * SLOPE_STEP;
+    // 同列的墨点用同一偏移。每个候选角度只计算一次各列的偏移。
+    for (let x = 0; x < w; x += 2) shifts[x] = Math.round(s * (x - center)) + off;
     hist.fill(0);
-    for (let i = 0; i < xs.length; i++) hist[(ys[i] + Math.round(s * xs[i]) + off) | 0]++;
+    for (let i = 0; i < xs.length; i++) hist[ys[i] + shifts[xs[i]]]++;
     let lines = 0;
     let sharp = 0;
     for (let i = 0; i < hist.length; i++) {

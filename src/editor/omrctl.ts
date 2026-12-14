@@ -31,6 +31,8 @@ import type { ProjectKind, ProjectSnapshot } from "./omrproject";
 import { t } from "../i18n";
 import { COMPARE_VALUES, type CompareValue } from "./comparemode";
 import { isPdf } from "../omrkit/pdf";
+import { warmBrowserOcr } from "../omrkit/runtime.browser";
+import { isTauriRuntime } from "./fileio";
 import type { StaffReviewResult } from "../staffomr/review";
 import type { PendingPage } from "../rasteromr/browser";
 
@@ -289,25 +291,35 @@ export class OmrController implements FormatSource {
 
   private async recognizeFilesInner(files: readonly RecogInput[], g: number): Promise<boolean> {
     if (!files.length) return false;
+    const t0 = performance.now();
     this.lastInputs = [...files];
     void this.showPending(files, g); // 判路之前就清掉旧图、铺原图与占位（判路要栅格化第一页，得等一会）
     const first = files[0]!;
+    const pdf = isPdf(first.bytes, first.mime);
+    const kind = this.kind;
+    if (!pdf && !isTauriRuntime()) warmBrowserOcr();
     // 文字层完整的五线谱 PDF（矢量）先试：只要不是指定按简谱识别
-    if (files.length === 1 && this.kind !== "jianpu" && isPdf(first.bytes, first.mime) && (await this.tryStaffPdf(first.bytes, performance.now(), g))) return true;
+    if (files.length === 1 && kind !== "jianpu" && pdf && (await this.tryStaffPdf(first.bytes, t0, g))) return true;
     if (g !== this.gen) return false;
-    if (this.kind !== "jianpu") {
-      const t0 = performance.now();
+    if (kind !== "jianpu") {
       try {
         const rb = await import("../rasteromr/browser");
-        const pdfs: Uint8Array[] = [];
-        for (const f of files) pdfs.push(await rb.asRasterPdf(f.bytes, f.mime));
-        // 判路时栅格化过的页交给识别，不再取一遍
-        const probe = this.kind === "staff" ? null : await rb.probeRasterStaff(pdfs[0]!);
+        const firstPdf = await rb.asRasterPdf(first.bytes, first.mime);
+        // 简谱只认第一份。确定走五线谱后，再转换剩余图片。
+        const probe = kind === "staff" ? null : await rb.probeRasterStaff(firstPdf);
         if (g !== this.gen) return false;
-        if (!probe || probe.isStaff) return await this.recognizeRasterStaff(pdfs, files, t0, g, probe?.pages);
+        if (!probe || probe.isStaff) {
+          if (pdf && !isTauriRuntime()) warmBrowserOcr();
+          const pdfs = [firstPdf];
+          for (const f of files.slice(1)) {
+            pdfs.push(await rb.asRasterPdf(f.bytes, f.mime));
+            if (g !== this.gen) return false;
+          }
+          return await this.recognizeRasterStaff(pdfs, files, t0, g, probe?.pages);
+        }
       } catch (e) {
         if (g !== this.gen) return false;
-        if (this.kind === "staff") {
+        if (kind === "staff") {
           console.error("位图五线谱识别失败", e);
           this.host.setStatus(t("omr.staffFailed", { error: e instanceof Error ? e.message : String(e) }));
           return false;
@@ -315,7 +327,7 @@ export class OmrController implements FormatSource {
         console.warn("五线谱判定失败，按简谱识别", e);
       }
     }
-    const ok = await this.recognizeJianpu({ bytes: first.bytes, mime: first.mime }, g);
+    const ok = await this.recognizeJianpu({ bytes: first.bytes, mime: first.mime }, g, t0);
     if (ok && files.length > 1) this.host.setStatus(this.host.status + t("omr.firstOnly", { n: files.length }));
     return ok;
   }
@@ -1012,13 +1024,14 @@ export class OmrController implements FormatSource {
   }
 
   /** 简谱识别（`recognizeFiles` 判完了走这里）。 */
-  private async recognizeJianpu(picked: { bytes: Uint8Array; mime?: string }, g: number): Promise<boolean> {
-    this.host.setStatus(t("omr.running"));
+  private async recognizeJianpu(picked: { bytes: Uint8Array; mime?: string }, g: number, t0 = performance.now()): Promise<boolean> {
     void this.showPending([this.lastInputs[0] ?? picked], g);
+    this.progress(t("omr.jianpuRunning"));
+    if (!isTauriRuntime()) warmBrowserOcr();
     try {
-      const t0 = performance.now();
       const { bin, score } = await recognizeMusicppDetailed(picked.bytes, picked.mime);
       if (g !== this.gen) return false;
+      this.progress(t("omr.settingScore"));
       this.endPending(true);
       this.emit(score, bin);
       this.host.setContextControl(this.kindField(), true);

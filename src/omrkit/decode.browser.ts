@@ -25,12 +25,13 @@ function newCanvas(w: number, h: number): { canvas: OffscreenCanvas; ctx: Offscr
   return { canvas, ctx };
 }
 
-/** 取本页最大的一张内嵌位图（其解码后的 ImageBitmap）。多为扫描版乐谱整页图；无则返回 null。
+/** 取本页最大的一张内嵌位图。多为扫描版乐谱整页图；无则返回 null。
  *  非位图（少见的按 kind 打包的数据）不算，留给整页渲染兜底。 */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function largestPageBitmap(page: any, OPS: any): Promise<ImageBitmap | null> {
-  const obj = await largestPageImage(page, OPS, (o) => (o.bitmap ? o.bitmap.width * o.bitmap.height : null));
-  return obj?.bitmap ?? null;
+async function largestPageBitmap(page: any, OPS: any): Promise<{ bitmap: ImageBitmap | VideoFrame; width: number; height: number } | null> {
+  // PDF.js 也会把 JPEG 解码成 VideoFrame。使用 PDF 图对象的尺寸，两种解码结果都能画。
+  const obj = await largestPageImage(page, OPS, (o) => (o.bitmap && o.width > 0 && o.height > 0 ? o.width * o.height : null));
+  return obj ? { bitmap: obj.bitmap, width: obj.width, height: obj.height } : null;
 }
 
 /** 单页 → 白底画布：优先直接抽取内嵌位图（源本就是 1-bit 扫描图，避免整页矢量合成重画、
@@ -45,7 +46,7 @@ async function pdfPageToCanvas(page: any, OPS: any): Promise<OffscreenCanvas> {
     const { canvas, ctx } = newCanvas(w, h);
     ctx.fillStyle = "#fff"; // ImageMask 只有墨迹为不透明黑、其余透明 → 铺白底
     ctx.fillRect(0, 0, w, h);
-    ctx.drawImage(bmp, 0, 0, w, h);
+    ctx.drawImage(bmp.bitmap, 0, 0, w, h);
     return canvas;
   }
   const viewport = page.getViewport({ scale: PDF_W / page.getViewport({ scale: 1 }).width });
@@ -61,26 +62,29 @@ async function pdfPageToCanvas(page: any, OPS: any): Promise<OffscreenCanvas> {
 /** PDF 字节 → ImageData：逐页取图后竖向拼接为一张白底长图。 */
 async function pdfToImageData(bytes: Uint8Array): Promise<ImageData> {
   const { pdf, OPS } = await openPdf(bytes);
+  try {
+    const pages: OffscreenCanvas[] = [];
+    let totalH = 0;
+    let maxW = 1;
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const canvas = await pdfPageToCanvas(await pdf.getPage(i), OPS);
+      pages.push(canvas);
+      totalH += canvas.height;
+      maxW = Math.max(maxW, canvas.width);
+    }
 
-  const pages: OffscreenCanvas[] = [];
-  let totalH = 0;
-  let maxW = 1;
-  for (let i = 1; i <= pdf.numPages; i++) {
-    const canvas = await pdfPageToCanvas(await pdf.getPage(i), OPS);
-    pages.push(canvas);
-    totalH += canvas.height;
-    maxW = Math.max(maxW, canvas.width);
+    const { ctx: octx } = newCanvas(maxW, totalH);
+    octx.fillStyle = "#fff";
+    octx.fillRect(0, 0, maxW, totalH);
+    let y = 0;
+    for (const c of pages) {
+      octx.drawImage(c, 0, y);
+      y += c.height;
+    }
+    return octx.getImageData(0, 0, maxW, Math.max(1, totalH));
+  } finally {
+    await pdf.loadingTask.destroy();
   }
-
-  const { ctx: octx } = newCanvas(maxW, totalH);
-  octx.fillStyle = "#fff";
-  octx.fillRect(0, 0, maxW, totalH);
-  let y = 0;
-  for (const c of pages) {
-    octx.drawImage(c, 0, y);
-    y += c.height;
-  }
-  return octx.getImageData(0, 0, maxW, Math.max(1, totalH));
 }
 
 /** 装配浏览器解码器。由 `browser.ts::installBrowserOmr` 调用。 */
